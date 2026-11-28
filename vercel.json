@@ -6,15 +6,19 @@
   "rewrites": [
     {
       "source": "/api/(.*)",
-      "destination": "https://vegetation-nelson-guided-pittsburgh.trycloudflare.com/api/$1"
+      "destination": "/api/index.py"
     },
     {
       "source": "/docs",
-      "destination": "https://vegetation-nelson-guided-pittsburgh.trycloudflare.com/docs"
+      "destination": "/api/index.py"
+    },
+    {
+      "source": "/redoc",
+      "destination": "/api/index.py"
     },
     {
       "source": "/openapi.json",
-      "destination": "https://vegetation-nelson-guided-pittsburgh.trycloudflare.com/openapi.json"
+      "destination": "/api/index.py"
     },
     {
       "source": "/(.*)",

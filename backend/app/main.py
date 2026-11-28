@@ -6,7 +6,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from backend.app.core.config import settings
 from backend.app.core.logging import logger
-from backend.app.core.database import async_engine, Base
+from backend.app.core.database import async_engine, AsyncSessionLocal, Base
+from backend.app.core.seed import auto_seed_if_needed
 from backend.app.api.v1.router import api_router
 from backend.app.api.v1.endpoints.metrics import REQUEST_COUNT, REQUEST_LATENCY
 
@@ -17,6 +18,14 @@ async def lifespan(app: FastAPI):
     logger.info("Initializing VAYU-NET database schema...")
     async with async_engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+    
+    # Auto-seed initial corridor stations & accounts if database is empty
+    try:
+        async with AsyncSessionLocal() as session:
+            await auto_seed_if_needed(session)
+    except Exception as e:
+        logger.warning(f"Auto-seed check: {e}")
+
     logger.info("VAYU-NET platform startup complete.")
     yield
     # Shutdown
