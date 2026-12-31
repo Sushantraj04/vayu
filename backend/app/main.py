@@ -1,15 +1,30 @@
+import asyncio
 import time
 import uuid
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
 from backend.app.core.config import settings
 from backend.app.core.logging import logger
 from backend.app.core.database import async_engine, AsyncSessionLocal, Base
 from backend.app.core.seed import auto_seed_if_needed
 from backend.app.api.v1.router import api_router
 from backend.app.api.v1.endpoints.metrics import REQUEST_COUNT, REQUEST_LATENCY
+from backend.app.ingestion.openaq import sync_station_telemetry
+from backend.app.ingestion.openmeteo import sync_corridor_weather
+from backend.app.ingestion.firms import sync_active_fires
+
+
+async def refresh_telemetry():
+    """One lightweight scheduler for a single-process service without Celery."""
+    while True:
+        for sync in (sync_station_telemetry, sync_corridor_weather, sync_active_fires):
+            try:
+                async with AsyncSessionLocal() as session:
+                    await sync(session)
+            except Exception as exc:
+                logger.warning(f"{sync.__name__} failed ({type(exc).__name__})")
+        await asyncio.sleep(900)
 
 
 @asynccontextmanager
@@ -19,19 +34,19 @@ async def lifespan(app: FastAPI):
     async with async_engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     
-    # Auto-seed initial corridor stations & accounts if database is empty
-    try:
-        async with AsyncSessionLocal() as session:
-            await auto_seed_if_needed(session)
-    except Exception as e:
-        logger.warning(f"Auto-seed check: {e}")
+    async with AsyncSessionLocal() as session:
+        await auto_seed_if_needed(session)
 
+    refresh = asyncio.create_task(refresh_telemetry()) if settings.STANDALONE_SYNC else None
     logger.info("VAYU-NET platform startup complete.")
-    yield
-    # Shutdown
-    logger.info("Shutting down VAYU-NET database connections...")
-    await async_engine.dispose()
-    logger.info("VAYU-NET platform shutdown complete.")
+    try:
+        yield
+    finally:
+        if refresh:
+            refresh.cancel()
+            with suppress(asyncio.CancelledError):
+                await refresh
+        await async_engine.dispose()
 
 
 app = FastAPI(
@@ -50,7 +65,8 @@ app = FastAPI(
 # CORS Policy
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"], # Configure to strict domain in production
+    allow_origins=["https://vayu-rouge.vercel.app", "http://localhost:5173"],
+    # allow_origins=["*"],  # Local development only, in place of the list above.
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

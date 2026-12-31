@@ -2,12 +2,18 @@ services:
   - type: web
     name: vayu-net-api
     runtime: python
-    buildCommand: pip install -r requirements.txt
+    plan: free
+    buildCommand: pip install -r backend/requirements.txt
     startCommand: uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/v1/ready
     envVars:
       - key: PYTHON_VERSION
-        value: 3.12.1
+        value: "3.12.10"
       - key: ENVIRONMENT
         value: production
       - key: DEBUG
-        value: false
+        value: "false"
+      - key: SECRET_KEY
+        sync: false
+      - key: STANDALONE_SYNC
+        value: "true"

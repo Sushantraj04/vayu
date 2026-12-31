@@ -61,9 +61,7 @@ export const PublicPortal: React.FC = () => {
 
       if (stnRes.status === 'fulfilled') setStations(stnRes.value || []);
       if (firesRes.status === 'fulfilled') setFires(firesRes.value?.fires || []);
-      if (weatherRes.status === 'fulfilled' && weatherRes.value?.length > 0) {
-        setWeather(weatherRes.value[0]);
-      }
+      setWeather(weatherRes.status === 'fulfilled' ? weatherRes.value[0] : null);
       if (fcRes.status === 'fulfilled') setForecasts(fcRes.value || []);
       if (sourcesRes.status === 'fulfilled') setSourcesStatus(sourcesRes.value || []);
       if (attrRes.status === 'fulfilled') setAttribution(attrRes.value || null);
@@ -83,12 +81,21 @@ export const PublicPortal: React.FC = () => {
     s.city.toLowerCase() === selectedCity.toLowerCase() ||
     s.city.toLowerCase().replace(/[^a-z]/g, '').includes(selectedCity.toLowerCase().replace(/[^a-z]/g, '')) ||
     selectedCity.toLowerCase().replace(/[^a-z]/g, '').includes(s.city.toLowerCase().replace(/[^a-z]/g, ''))
-  ) || stations[0];
+  );
 
-  const currentPm25 = cityStation?.pm25 ?? 42.0;
-  const currentPm10 = cityStation?.pm10 ?? (currentPm25 ? currentPm25 * 1.75 : 75.0);
-  const currentAqi = cityStation?.aqi ?? (currentPm25 ? Math.min(500, Math.round(currentPm25 * 2.15)) : 70);
-  const dataOrigin = cityStation?.data_origin ?? 'MEASURED';
+  const waiting = cityStation?.pm25 == null || cityStation.aqi == null;
+  useEffect(() => {
+    const timer = window.setInterval(loadData, waiting ? 10000 : 60000);
+    return () => window.clearInterval(timer);
+  }, [selectedCity, waiting]);
+
+  if (waiting) {
+    return <p role="status">Waiting for air quality data for {selectedCity}. Retrying automatically.</p>;
+  }
+  const currentPm25 = cityStation.pm25;
+  const currentPm10 = cityStation.pm10;
+  const currentAqi = cityStation.aqi;
+  const dataOrigin = cityStation.data_origin;
   const aqiColor = getAqiColor(currentAqi);
   const aqiCategoryInfo = getAqiCategory(currentAqi);
   const aqiCategoryName = aqiCategoryInfo ? aqiCategoryInfo.name : 'Moderate';
@@ -308,7 +315,7 @@ export const PublicPortal: React.FC = () => {
             </div>
             <div className="my-2">
               <div className="text-2xl font-black font-mono text-slate-900 dark:text-white">
-                {currentPm10.toFixed(1)} <span className="text-xs font-normal text-slate-400 font-sans">µg/m³</span>
+                {currentPm10?.toFixed(1) ?? '—'} <span className="text-xs font-normal text-slate-400 font-sans">µg/m³</span>
               </div>
               <div className="text-[11px] font-semibold text-amber-600 dark:text-amber-400 mt-0.5">
                 Elevated Road & Soil Dust

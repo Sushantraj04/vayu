@@ -10,7 +10,7 @@ import {
   Check, 
   Play
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, API_BASE } from '@/lib/api';
 
 export const AlertsView: React.FC = () => {
   const { t } = useTranslation();
@@ -68,7 +68,7 @@ export const AlertsView: React.FC = () => {
   };
 
   const downloadCapXml = (capId: string) => {
-    window.open(`/api/v1/alerts/cap/${encodeURIComponent(capId)}`, '_blank');
+    window.open(`${API_BASE}/alerts/cap/${encodeURIComponent(capId)}`, '_blank', 'noopener');
   };
 
   return (
@@ -87,7 +87,7 @@ export const AlertsView: React.FC = () => {
 
         <div className="flex items-center gap-2">
           <a
-            href="/api/v1/alerts/feed.atom"
+            href={`${API_BASE}/alerts/feed.atom`}
             target="_blank"
             rel="noreferrer"
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-orange-500/10 hover:bg-orange-500/20 text-orange-400 border border-orange-500/30 text-xs font-semibold transition-colors"

@@ -53,6 +53,8 @@ export const SituationRoom: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<SituationTab>('map');
   const [stations, setStations] = useState<any[]>([]);
+  const [history, setHistory] = useState<any[]>([]);
+  const [stationError, setStationError] = useState(false);
   const [fires, setFires] = useState<any[]>([]);
   const [hotspots, setHotspots] = useState<any[]>([]);
   const [reports, setReports] = useState<any[]>([]);
@@ -92,6 +94,7 @@ export const SituationRoom: React.FC = () => {
         api.getForecasts(selectedCity),
       ]);
 
+      setStationError(stnRes.status === 'rejected');
       if (stnRes.status === 'fulfilled') setStations(stnRes.value || []);
       if (firesRes.status === 'fulfilled') setFires(firesRes.value?.fires || []);
       if (hsRes.status === 'fulfilled') setHotspots(hsRes.value || []);
@@ -176,8 +179,25 @@ export const SituationRoom: React.FC = () => {
   };
 
   const currentStation = getNodeStation(selectedCity);
-  const currentPm25 = currentStation?.pm25 ?? 145.0;
-  const currentAqi = currentStation?.aqi ?? 285;
+  const currentPm25 = currentStation?.pm25;
+  const currentAqi = currentStation?.aqi;
+  const waiting = currentPm25 == null;
+
+  useEffect(() => {
+    const timer = window.setInterval(loadData, waiting ? 10000 : 60000);
+    return () => window.clearInterval(timer);
+  }, [selectedCity, waiting]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setHistory([]);
+    if (currentStation?.id) {
+      api.getStationReadings(currentStation.id)
+        .then(({ readings }) => { if (!cancelled) setHistory(readings); })
+        .catch(() => { if (!cancelled) setHistory([]); });
+    }
+    return () => { cancelled = true; };
+  }, [currentStation?.id, currentStation?.reading_time]);
 
   // Filtered hotspots list
   const filteredHotspots = useMemo(() => {
@@ -185,56 +205,27 @@ export const SituationRoom: React.FC = () => {
     return hotspots.filter(h => h.severity?.toUpperCase() === hotspotFilterSeverity);
   }, [hotspots, hotspotFilterSeverity]);
 
-  // Generate 24h historical + 72h forecast time-series data
   const timeSeriesData = useMemo(() => {
-    const data = [];
-    const baseValue = currentPm25 || 140;
-    const now = new Date();
-
-    // 24 hours of historical observation (T-24 to T-0)
-    for (let i = 24; i >= 0; i--) {
-      const t = new Date(now.getTime() - i * 3600 * 1000);
-      const hour = t.getHours();
-      // Realistic diurnal cycle: morning peak (8-10am), afternoon dip (2-4pm), night accumulation
-      const diurnalFactor = Math.sin((hour - 8) * Math.PI / 12) * 22;
-      const noise = ((i * 13) % 9) - 4;
-      const pm = Math.max(25, Math.round(baseValue + diurnalFactor + noise));
-
-      data.push({
-        time: `${hour.toString().padStart(2, '0')}:00`,
-        fullTime: t.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        date: t.toLocaleDateString([], { month: 'short', day: 'numeric' }),
-        type: 'historical',
-        observedPM25: i === 0 ? baseValue : pm,
-        forecastPM25: i === 0 ? baseValue : null,
-        lowerBound: i === 0 ? baseValue : null,
-        upperBound: i === 0 ? baseValue : null,
-      });
-    }
-
-    // +72 hours of forecast (T+3, T+6, ..., T+72)
-    const horizons = [3, 6, 12, 18, 24, 36, 48, 60, 72];
-    horizons.forEach((h) => {
-      const t = new Date(now.getTime() + h * 3600 * 1000);
-      const hour = t.getHours();
-      const trend = Math.sin(h / 14) * 35 + (h > 24 ? 15 : 0);
-      const fcVal = Math.max(30, Math.round(baseValue + trend));
-      const spread = 12 + h * 0.45; // Uncertainty expands over time
-
-      data.push({
-        time: `+${h}h`,
-        fullTime: `+${h}h (${t.toLocaleDateString([], { weekday: 'short' })} ${hour}:00)`,
-        date: t.toLocaleDateString([], { month: 'short', day: 'numeric' }),
+    const observations = history.slice().reverse().map(r => ({
+      time: r.timestamp.slice(11, 16),
+      fullTime: r.timestamp.slice(11, 16) + ' UTC',
+      date: r.timestamp.slice(0, 10),
+      type: 'historical',
+      observedPM25: r.value,
+    }));
+    const predictions = forecasts.filter(f => !f.is_insufficient_data && f.predicted_pm25 != null)
+      .sort((a, b) => a.horizon_hours - b.horizon_hours)
+      .map(f => ({
+        time: '+' + f.horizon_hours + 'h',
+        fullTime: f.target_timestamp?.slice(11, 16) + ' UTC',
+        date: f.target_timestamp?.slice(0, 10),
         type: 'forecast',
-        observedPM25: null,
-        forecastPM25: fcVal,
-        lowerBound: Math.max(20, Math.round(fcVal - spread)),
-        upperBound: Math.round(fcVal + spread),
-      });
-    });
-
-    return data;
-  }, [currentPm25]);
+        forecastPM25: f.predicted_pm25,
+        lowerBound: f.lower_bound_pm25,
+        upperBound: f.upper_bound_pm25,
+      }));
+    return [...observations, ...predictions];
+  }, [history, forecasts]);
 
   // Source attribution chart data
   const attributionChartData = useMemo(() => {
@@ -255,21 +246,15 @@ export const SituationRoom: React.FC = () => {
       }
       return items.sort((a: any, b: any) => b.share - a.share);
     }
-    // High-fidelity domain fallback
-    return [
-      { source: 'Agricultural Stubble Burning (Upwind)', share: 52, frp: 4.8, transit: 3.2 },
-      { source: 'Local Urban & Vehicular Exhaust', share: 31, frp: 0, transit: 0 },
-      { source: 'Industrial / Brick Kiln Point Sources', share: 11, frp: 1.2, transit: 1.4 },
-      { source: 'Secondary Road Dust Resuspension', share: 6, frp: 0, transit: 0 },
-    ];
+    return [];
   }, [attribution]);
 
   // Corridor city comparison data
   const corridorComparisonData = useMemo(() => {
     return corridorNodes.map((node) => {
       const stn = getNodeStation(node.city);
-      const aqi = stn?.aqi || (node.city === 'Delhi-NCR' ? 285 : node.city === 'Ludhiana' ? 195 : 160);
-      const pm25 = stn?.pm25 || Math.round(aqi * 0.58);
+      const aqi = stn?.aqi;
+      const pm25 = stn?.pm25;
       return {
         city: node.city,
         state: node.state,
@@ -293,6 +278,11 @@ export const SituationRoom: React.FC = () => {
 
   return (
     <div className="space-y-6 max-w-[1600px] mx-auto pb-16">
+      {(stationError || waiting) && (
+        <p role="status" className="text-sm text-amber-600 dark:text-amber-300">
+          {stationError ? 'Station API unavailable. Retrying automatically.' : 'Waiting for the first station reading…'}
+        </p>
+      )}
       {/* Action Notification Banner */}
       {actionMessage && (
         <div className={`p-3.5 rounded-2xl border text-xs flex items-center justify-between shadow-lg backdrop-blur transition-all ${
@@ -397,19 +387,18 @@ export const SituationRoom: React.FC = () => {
         <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col justify-between hover:border-slate-300 dark:hover:border-slate-700 transition-colors">
           <div className="flex items-center justify-between text-xs">
             <span className="font-bold text-slate-400 uppercase tracking-wider text-[11px]">{selectedCity} Air Quality</span>
-            <AqiBadge aqi={currentAqi} size="sm" showLabel={false} />
+            {currentAqi != null && <AqiBadge aqi={currentAqi} size="sm" showLabel={false} />}
           </div>
           <div className="my-2 flex items-baseline gap-2">
             <span className="text-3xl font-black font-mono text-slate-900 dark:text-white">
-              {currentAqi}
+              {currentAqi ?? '—'}
             </span>
             <span className="text-xs font-bold uppercase text-slate-500 dark:text-slate-400">
               NAQI Index
             </span>
           </div>
           <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 font-mono">
-            <span>PM2.5: <strong>{currentPm25.toFixed(1)}</strong> µg/m³</span>
-            <span className="text-teal-600 dark:text-teal-400">Dominant</span>
+            <span>PM2.5: <strong>{currentPm25?.toFixed(1) ?? '—'}</strong> µg/m³ {currentStation?.data_origin}</span>
           </div>
         </div>
 
@@ -429,7 +418,7 @@ export const SituationRoom: React.FC = () => {
           </div>
           <div className="flex items-center gap-1.5 text-[10px] text-emerald-600 dark:text-emerald-400 font-medium">
             <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">Continuous 15-min sync active</span>
+            <span className="truncate">{currentStation?.data_source ?? 'Awaiting sync'}</span>
           </div>
         </div>
 
@@ -458,12 +447,12 @@ export const SituationRoom: React.FC = () => {
           <div className="flex items-center justify-between text-xs">
             <span className="font-bold text-slate-400 uppercase tracking-wider text-[11px]">Advection Vector</span>
             <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-teal-500/10 text-teal-600 dark:text-teal-400 border border-teal-500/20">
-              ~{transitHours}h TRANSIT
+              {weather ? `~${transitHours}h TRANSIT` : 'Awaiting weather'}
             </span>
           </div>
           <div className="my-2 flex items-baseline gap-1.5">
             <span className="text-2xl font-black font-mono text-slate-900 dark:text-white">
-              NW @ {windSpeed.toFixed(1)}
+              {weather ? `${Math.round(windDir)}° @ ${windSpeed.toFixed(1)}` : '—'}
             </span>
             <span className="text-xs text-slate-400 font-sans">km/h</span>
             <span 
@@ -476,7 +465,7 @@ export const SituationRoom: React.FC = () => {
           </div>
           <div className="flex items-center gap-1.5 text-[10px] text-slate-500 dark:text-slate-400 font-mono">
             <Thermometer className="w-3.5 h-3.5 text-teal-500 shrink-0" />
-            <span className="truncate">Boundary Layer: {Math.round(blh)}m</span>
+            <span className="truncate">Boundary Layer: {weather?.boundary_layer_height_m != null ? `${Math.round(blh)}m` : '—'}</span>
           </div>
         </div>
 
@@ -607,7 +596,7 @@ export const SituationRoom: React.FC = () => {
                   <span>PM2.5 Diurnal Dynamics & Multi-Horizon Forecast ({selectedCity})</span>
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Observed hourly telemetry (last 24 hours) spliced with forward XGBoost +72h predictive plume trajectories and 90% confidence bounds.
+                  Recent PM2.5 readings and available forecasts. Times are shown in UTC.
                 </p>
               </div>
 
@@ -656,13 +645,13 @@ export const SituationRoom: React.FC = () => {
                         return (
                           <div className="p-3 bg-slate-900/95 border border-slate-700 rounded-xl shadow-xl text-xs font-mono text-white space-y-1">
                             <div className="font-bold text-teal-400">{data.fullTime}</div>
-                            {data.observedPM25 !== null && (
+                            {data.observedPM25 != null && (
                               <div className="text-teal-300">Observed PM2.5: <strong>{data.observedPM25} µg/m³</strong></div>
                             )}
-                            {data.forecastPM25 !== null && (
+                            {data.forecastPM25 != null && (
                               <div className="text-rose-400">Forecast PM2.5: <strong>{data.forecastPM25} µg/m³</strong></div>
                             )}
-                            {data.lowerBound !== null && data.upperBound !== null && (
+                            {data.lowerBound != null && data.upperBound != null && (
                               <div className="text-slate-400 text-[10px]">
                                 Uncertainty: {data.lowerBound} – {data.upperBound} µg/m³
                               </div>

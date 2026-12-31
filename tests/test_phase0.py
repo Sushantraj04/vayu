@@ -18,6 +18,49 @@ async def test_health_and_ready_endpoints(async_client: AsyncClient):
 
 
 @pytest.mark.asyncio
+async def test_standalone_ready_and_cors(async_client, monkeypatch):
+    from backend.app.core.config import settings
+
+    monkeypatch.setattr(settings, "STANDALONE_SYNC", True)
+    ready = await async_client.get("/api/v1/ready")
+    assert ready.status_code == 200
+    assert ready.json()["redis"] == ready.json()["minio"] == "disabled"
+    headers = {
+        "Origin": "https://vayu-rouge.vercel.app",
+        "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "authorization,content-type",
+    }
+    for origin in ("https://vayu-rouge.vercel.app", "http://localhost:5173"):
+        headers["Origin"] = origin
+        allowed = await async_client.options("/api/v1/reports/json", headers=headers)
+        assert allowed.headers["access-control-allow-origin"] == origin
+    headers["Origin"] = "https://untrusted.invalid"
+    denied = await async_client.options("/api/v1/reports/json", headers=headers)
+    assert "access-control-allow-origin" not in denied.headers
+
+
+@pytest.mark.asyncio
+async def test_production_bootstrap(async_client, monkeypatch):
+    from sqlalchemy import delete, select
+    from backend.app.core.config import settings
+    from backend.app.core.seed import auto_seed_if_needed
+    from backend.app.models import Station, StationReading, User, WeatherSnapshot
+    from tests.conftest import TestSessionLocal
+
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+    async with TestSessionLocal() as db:
+        for model in (StationReading, Station, WeatherSnapshot, User):
+            await db.execute(delete(model))
+        await auto_seed_if_needed(db)
+        await auto_seed_if_needed(db)
+        assert not await db.scalar(select(User.id))
+    stations = (await async_client.get("/api/v1/stations/")).json()
+    assert any(s["city"] == "Delhi-NCR" for s in stations)
+    assert all(s["pm25"] is None and s["data_origin"] is None for s in stations)
+    assert (await async_client.post("/api/v1/auth/role-token")).status_code == 403
+
+
+@pytest.mark.asyncio
 async def test_auth_login_success_and_failure(async_client: AsyncClient):
     bad_resp = await async_client.post("/api/v1/auth/login", json={
         "email": "admin@vayu-net.org",

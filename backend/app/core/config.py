@@ -1,8 +1,7 @@
-import os
 from pathlib import Path
 from typing import List, Dict, Any, Optional
 import yaml
-from pydantic import Field, field_validator
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -17,6 +16,7 @@ class Settings(BaseSettings):
     PROJECT_NAME: str = "VAYU-NET"
     ENVIRONMENT: str = "development"
     DEBUG: bool = True
+    STANDALONE_SYNC: bool = False
     API_V1_STR: str = "/api/v1"
     SECRET_KEY: str = "vayu-net-insecure-dev-secret-key-change-in-production-12345"
     JWT_ALGORITHM: str = "HS256"
@@ -66,6 +66,14 @@ class Settings(BaseSettings):
     # Paths
     BASE_DIR: Path = Path(__file__).resolve().parent.parent.parent
     CONFIG_DIR: Path = BASE_DIR / "config"
+
+    @model_validator(mode="after")
+    def require_production_secret(self):
+        if self.ENVIRONMENT.lower() == "production" and (
+            not self.SECRET_KEY.strip() or self.SECRET_KEY == type(self).model_fields["SECRET_KEY"].default
+        ):
+            raise ValueError("Set SECRET_KEY before starting in production")
+        return self
 
     def get_corridors_config(self) -> Dict[str, Any]:
         """Loads declarative corridor configs from YAML."""

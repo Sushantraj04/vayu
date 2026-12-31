@@ -2,7 +2,6 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, status, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import text
-import redis.asyncio as aioredis
 from backend.app.core.config import settings
 from backend.app.core.database import get_db
 from backend.app.schemas.health import HealthResponse, ReadyResponse
@@ -27,9 +26,7 @@ async def readiness_check(
     response: Response,
     db: AsyncSession = Depends(get_db)
 ):
-    """
-    Readiness probe: validates connectivity to PostgreSQL, Redis, and Object Storage.
-    """
+    """Readiness depends only on the database used by the web service."""
     db_status = "ok"
     redis_status = "ok"
     minio_status = "ok"
@@ -40,25 +37,40 @@ async def readiness_check(
     except Exception as e:
         db_status = f"error: {str(e)[:50]}"
 
+    if settings.STANDALONE_SYNC:
+        if db_status != "ok":
+            response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+        return ReadyResponse(
+            status="ready" if db_status == "ok" else "degraded",
+            database=db_status,
+            redis="disabled",
+            minio="disabled",
+            timestamp=datetime.now(timezone.utc)
+        )
+
     # 2. Test Redis
     try:
-        r = aioredis.from_url(settings.REDIS_URL, socket_timeout=1.5)
-        await r.ping()
-        await r.close()
+        import redis.asyncio as aioredis
+        async with aioredis.from_url(settings.REDIS_URL, socket_timeout=1, socket_connect_timeout=1) as r:
+            await r.ping()
     except Exception:
         redis_status = "unavailable"
 
     # 3. Test MinIO / S3
     try:
+        import asyncio
+        import urllib3
         from minio import Minio
         client = Minio(
             settings.MINIO_ENDPOINT,
             access_key=settings.MINIO_ACCESS_KEY,
             secret_key=settings.MINIO_SECRET_KEY,
-            secure=settings.MINIO_SECURE
+            secure=settings.MINIO_SECURE,
+            http_client=urllib3.PoolManager(timeout=1.0, retries=False)
         )
         # Quick non-blocking list check
-        client.bucket_exists(settings.MINIO_BUCKET_NAME)
+        if not await asyncio.to_thread(client.bucket_exists, settings.MINIO_BUCKET_NAME):
+            minio_status = "missing"
     except Exception:
         minio_status = "unavailable"
 

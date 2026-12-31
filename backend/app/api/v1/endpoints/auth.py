@@ -28,6 +28,8 @@ async def get_role_token(
     """
     Returns a valid cryptographic JWT access token for a given role (used by frontend role switcher).
     """
+    if settings.ENVIRONMENT != "development":
+        raise HTTPException(status_code=403, detail="Role switching is only available in development")
     role_email_map = {
         "admin": "admin@vayu-net.org",
         "authority": "authority@vayu-net.org",

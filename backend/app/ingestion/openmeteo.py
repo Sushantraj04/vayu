@@ -40,6 +40,7 @@ async def sync_corridor_weather(db: AsyncSession) -> int:
                     "timezone": "UTC"
                 }
                 resp = await client.get(OPENMETEO_WEATHER_URL, params=params)
+                resp.raise_for_status()
                 if resp.status_code == 200:
                     data = resp.json()
                     current = data.get("current", {})
@@ -47,9 +48,10 @@ async def sync_corridor_weather(db: AsyncSession) -> int:
                     
                     # Boundary layer height for current hour
                     blh_values = hourly.get("boundary_layer_height", [])
-                    current_blh = blh_values[0] if blh_values else None
 
                     now_utc = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
+
+                    current_blh = blh_values[now_utc.hour] if len(blh_values) > now_utc.hour else None
 
                     # Check if snapshot exists
                     stmt = select(WeatherSnapshot).where(

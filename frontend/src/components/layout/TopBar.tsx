@@ -1,7 +1,6 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAppStore, UserRole } from '@/store/useAppStore';
-import { DataFreshnessIndicator } from '@/components/common/DataFreshnessIndicator';
 import { 
   Wind, 
   Search, 
@@ -85,9 +84,6 @@ export const TopBar: React.FC = () => {
 
       {/* RIGHT SECTION: Freshness, Language, Theme, Role (Clean, Single Line, Never Wraps) */}
       <div className="flex items-center gap-2 shrink-0">
-        {/* Live Telemetry Indicator */}
-        <DataFreshnessIndicator status="LIVE" />
-
         {/* Language Switcher (EN / HI) */}
         <button
           onClick={toggleLanguage}

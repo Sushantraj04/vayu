@@ -35,7 +35,7 @@ async def sync_active_fires(db: AsyncSession, days: int = 1) -> int:
         async with httpx.AsyncClient(timeout=20.0) as client:
             resp = await client.get(url)
             if resp.status_code != 200:
-                err_msg = f"NASA FIRMS API returned status {resp.status_code}: {resp.text[:100]}"
+                err_msg = f"NASA FIRMS API returned status {resp.status_code}"
                 SourceStatusTracker.record_sync("firms", 0, (time.time() - start_time) * 1000, err_msg)
                 logger.error(err_msg)
                 return 0
@@ -90,6 +90,8 @@ async def sync_active_fires(db: AsyncSession, days: int = 1) -> int:
 
     except Exception as e:
         latency = (time.time() - start_time) * 1000
-        SourceStatusTracker.record_sync("firms", 0, latency, str(e))
-        logger.error(f"NASA FIRMS ingestion failed: {str(e)}")
+        # The request URL contains the user's FIRMS key.
+        message = f"NASA FIRMS ingestion failed ({type(e).__name__})"
+        SourceStatusTracker.record_sync("firms", 0, latency, message)
+        logger.error(message)
         return 0

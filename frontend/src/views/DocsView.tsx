@@ -1,4 +1,5 @@
 import React from 'react';
+import { API_BASE } from '@/lib/api';
 import { 
   FileText, 
   ExternalLink, 
@@ -27,7 +28,7 @@ export const DocsView: React.FC = () => {
       {/* Quick Links Card */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <a
-          href="/docs"
+          href={new URL('/docs', new URL(API_BASE, window.location.origin)).href}
           target="_blank"
           rel="noopener noreferrer"
           className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-brand-500 transition-all shadow-xs group block"

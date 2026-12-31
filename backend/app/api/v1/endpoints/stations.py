@@ -35,10 +35,9 @@ async def _attach_latest_readings(db: AsyncSession, station: Station) -> Dict[st
     )
     pm10_r = (await db.execute(stmt_pm10)).scalar_one_or_none()
 
-    # Estimate PM10 if missing
     pm25_val = pm25_r.value if pm25_r else None
-    pm10_val = pm10_r.value if pm10_r else (round(pm25_val * 1.75, 1) if pm25_val else None)
-    aqi_val = pm25_r.aqi_value if pm25_r else (min(500, round(pm25_val * 2.15)) if pm25_val else None)
+    pm10_val = pm10_r.value if pm10_r else None
+    aqi_val = pm25_r.aqi_value if pm25_r else None
 
     return {
         "id": station.id,
@@ -55,8 +54,8 @@ async def _attach_latest_readings(db: AsyncSession, station: Station) -> Dict[st
         "pm25": pm25_val,
         "pm10": pm10_val,
         "aqi": aqi_val,
-        "aqi_category": pm25_r.aqi_category if pm25_r else "Moderate",
-        "data_origin": pm25_r.data_origin if pm25_r else "MEASURED",
+        "aqi_category": pm25_r.aqi_category if pm25_r else "Insufficient Data",
+        "data_origin": pm25_r.data_origin if pm25_r else None,
         "reading_time": pm25_r.timestamp if pm25_r else None,
     }
 

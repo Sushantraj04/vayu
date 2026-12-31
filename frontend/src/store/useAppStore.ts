@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { api } from '@/lib/api';
 
 export type UserRole = 'public' | 'authority' | 'analyst' | 'admin' | 'partner-api-key';
 export type AppView = 
@@ -77,8 +78,7 @@ export const useAppStore = create<AppState>((set) => ({
   setRole: (role) => {
     localStorage.setItem('vayunet_role', role);
     // Asynchronously refresh role token
-    fetch(`/api/v1/auth/role-token?role=${encodeURIComponent(role)}`, { method: 'POST' })
-      .then((res) => (res.ok ? res.json() : null))
+    if (import.meta.env.DEV) api.getRoleToken(role)
       .then((data) => {
         if (data?.access_token) {
           localStorage.setItem('vayunet_token', data.access_token);

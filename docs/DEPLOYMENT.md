@@ -4,6 +4,24 @@
 
 ---
 
+## Render and Vercel demo
+
+1. Create a Render Blueprint from the repo root using `render.yaml`. For an existing service, apply the same build command, start command, health check and environment settings. Keep the root directory empty. Run one Uvicorn process.
+2. Enter `SECRET_KEY` in Render. The production configuration rejects the development default. The Blueprint sets `PYTHON_VERSION`, `ENVIRONMENT`, `DEBUG` and `STANDALONE_SYNC`. Render supplies `PORT`.
+3. Optionally add `OPENAQ_API_KEY` for ground measurements and `FIRMS_MAP_KEY` for satellite fire detections. Open-Meteo supplies weather and modelled air quality without a key. The API does not use `GEMINI_API_KEY`. Leave `DATABASE_URL` unset for the SQLite demo.
+4. After the first sync, check the Render origin with the command below.
+
+   ```sh
+   python scripts/verify_deployment.py --base-url https://vayu-net-api.onrender.com
+   ```
+
+5. The production build uses `VITE_API_URL` from `frontend/.env.production`. Remove any stale Vercel override or set it to `https://vayu-net-api.onrender.com/api/v1`. Redeploy after changing the variable. Either the repo root or `frontend` can be the Vercel project root. The SPA rewrites exclude API paths. Only the Vite dev server proxies `/api` locally.
+6. Confirm the browser requests `/api/v1/stations/` on Render and receives JSON with populated readings. CORS permits `https://vayu-rouge.vercel.app` and `http://localhost:5173`. Add any other verified frontend origins to the explicit list in `backend/app/main.py` and redeploy the backend.
+
+**Data is temporary.** Render can discard SQLite and uploaded files on restart, redeploy or spin-down. Use persistent storage for any data you need to retain. A cold start registers station locations, then refreshes readings, weather and fire data in the background. The service repeats this cycle every 15 minutes while awake. Until the first sync completes, readiness can pass while the station check still fails. Forecasts need observation history.
+
+The standalone service runs without a Redis server, MinIO, a Celery worker or a scheduler service. Leave `STANDALONE_SYNC` off for deployments that already run Celery Beat. Production excludes the development role-token shortcut and bundled users. Provision accounts separately for actions that require authentication.
+
 ## 1. Deployment Topologies
 
 VAYU-NET supports two primary deployment topologies designed to meet the computational and sovereignty constraints of adopting governments:

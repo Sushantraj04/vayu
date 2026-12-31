@@ -189,8 +189,9 @@ export const CorridorMap: React.FC<CorridorMapProps> = ({
     if (!showStations) return;
 
     stations.forEach((stn) => {
-      const pm25 = stn.pm25 ?? 145.0;
-      const aqi = stn.aqi ?? Math.round(pm25 * 2.1);
+      if (stn.pm25 == null || stn.aqi == null) return;
+      const pm25 = stn.pm25;
+      const aqi = stn.aqi;
       const color = getAqiColor(aqi);
       const catInfo = getAqiCategory(aqi);
       const category = catInfo?.name || 'Moderate';

@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from typing import List, Optional, Dict, Any
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, desc
 
@@ -63,6 +63,7 @@ async def export_cap_xml(
 
 @router.get("/feed.atom")
 async def export_cap_atom_feed(
+    request: Request,
     db: AsyncSession = Depends(get_db)
 ):
     """
@@ -71,7 +72,7 @@ async def export_cap_atom_feed(
     stmt = select(Alert).order_by(desc(Alert.created_at)).limit(50)
     alerts = (await db.execute(stmt)).scalars().all()
 
-    feed_xml = CAPFormatter.to_atom_feed(alerts)
+    feed_xml = CAPFormatter.to_atom_feed(alerts, base_url=str(request.base_url).rstrip("/"))
     return Response(content=feed_xml, media_type="application/atom+xml")
 
 

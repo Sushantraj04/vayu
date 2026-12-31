@@ -56,7 +56,7 @@ async def sync_station_telemetry(db: AsyncSession) -> int:
     with mandatory DATA_ORIGIN: MODELLED tagging.
     """
     start_time = time.time()
-    corridors_cfg = settings.get_corridors_config()
+    measured_count = 0
     readings_count = 0
     errors: List[str] = []
 
@@ -108,7 +108,9 @@ async def sync_station_telemetry(db: AsyncSession) -> int:
                                     )
                                     db.add(reading)
                                     readings_count += 1
-                                    synced = True
+                                    measured_count += 1
+                                    if param == "pm25":
+                                        synced = True
 
                         if synced:
                             stn.data_source = "OpenAQ CPCB Reference"
@@ -147,6 +149,9 @@ async def sync_station_telemetry(db: AsyncSession) -> int:
                                     aqi_category=aqi_cat,
                                     data_origin="MODELLED" # Explicitly labeled
                                 )
+                                stn.data_source = "Open-Meteo CAMS"
+                                stn.last_sync = now_utc
+                                stn.is_stale = False
                                 db.add(r_pm25)
                                 readings_count += 1
 
@@ -166,18 +171,14 @@ async def sync_station_telemetry(db: AsyncSession) -> int:
                                 db.add(r_pm10)
                                 readings_count += 1
 
-                        stn.last_sync = now_utc
-                        stn.is_stale = False
                 except Exception as e:
                     errors.append(f"OpenMeteo Fallback {stn.city}: {str(e)}")
 
     await db.commit()
     latency = (time.time() - start_time) * 1000
     SourceStatusTracker.record_sync(
-        "openaq", 
-        readings_count, 
-        latency, 
-        errors[0] if errors and readings_count == 0 else None
+        "openaq", measured_count, latency,
+        None if measured_count else "No OpenAQ measurements received",
     )
     logger.info(f"Synchronized {readings_count} station readings in {latency:.1f}ms")
     return readings_count
